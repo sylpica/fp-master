@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type StudySession } from '../db/db';
@@ -148,16 +148,41 @@ export function SessionPage() {
   );
 }
 
+type ResultFilter = 'all' | 'correct' | 'wrong' | 'unanswered' | 'bookmarked';
+
 export function SessionResultPage() {
   const { id } = useParams();
   const { questionById } = useContent();
   const s = useLiveQuery(() => db.sessions.get(id ?? ''), [id]);
+  const bookmarkRows = useLiveQuery(() => db.bookmarks.toArray(), []);
+  const [filter, setFilter] = useState<ResultFilter>('all');
+  const bookmarked = useMemo(() => new Set((bookmarkRows ?? []).map((b) => b.key)), [bookmarkRows]);
   if (!s) return <p role="status">読み込み中…</p>;
   const answered = s.itemIds.filter((x) => s.answers[x]?.correct !== undefined);
   const correct = answered.filter((x) => s.answers[x]!.correct);
   const wrong = answered.filter((x) => !s.answers[x]!.correct);
+  const unanswered = s.itemIds.filter((x) => s.answers[x]?.correct === undefined);
+  const marked = s.itemIds.filter((x) => bookmarked.has(x));
   const unsure = answered.filter((x) => s.answers[x]!.correct && s.answers[x]!.unsure);
   const rate = answered.length ? correct.length / answered.length : null;
+  // 結果画面では今回の全問題を状態タグ付きで並べ、状態・ブックマークで絞り込めるようにする（2026-12-02 共通要件 R6）
+  const FILTERS: { key: ResultFilter; label: string; ids: string[] }[] = [
+    { key: 'all', label: 'すべて', ids: s.itemIds },
+    { key: 'correct', label: '正解', ids: correct },
+    { key: 'wrong', label: '不正解', ids: wrong },
+    { key: 'unanswered', label: '未回答', ids: unanswered },
+    { key: 'bookmarked', label: 'ブックマーク', ids: marked },
+  ];
+  const shown = FILTERS.find((f) => f.key === filter)?.ids ?? s.itemIds;
+  const statusTag = (qid: string) => {
+    const a = s.answers[qid];
+    if (a?.correct === undefined) return <span className="badge bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200">未回答</span>;
+    return a.correct ? (
+      <span className="badge bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200">正解</span>
+    ) : (
+      <span className="badge bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-200">不正解</span>
+    );
+  };
   return (
     <div className="space-y-4">
       <div className="card text-center">
@@ -168,23 +193,34 @@ export function SessionResultPage() {
         <p className="text-slate-600 dark:text-slate-400">正答率 {pct(rate)}</p>
         {unsure.length > 0 && <p className="mt-1 text-sm text-amber-700 dark:text-amber-300">自信なしの正解：{unsure.length}問（復習予定に入りました）</p>}
       </div>
-      {wrong.length > 0 && (
-        <div className="card">
-          <h2 className="mb-2 font-bold">間違えた問題</h2>
-          <ul className="space-y-2">
-            {wrong.map((qid) => {
+      <div className="card">
+        <h2 className="mb-2 font-bold">今回の問題</h2>
+        <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="結果の絞り込み">
+          {FILTERS.map((f) => (
+            <button key={f.key} className={`chip ${filter === f.key ? 'chip-on' : ''}`} onClick={() => setFilter(f.key)} aria-pressed={filter === f.key}>
+              {f.label} {f.ids.length}
+            </button>
+          ))}
+        </div>
+        {shown.length === 0 ? (
+          <p className="text-sm text-slate-600 dark:text-slate-400">該当する問題はありません。</p>
+        ) : (
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            {shown.map((qid) => {
               const q = questionById.get(qid);
               return (
-                <li key={qid}>
-                  <Link to={`/q/${qid}`} className="block text-sm underline decoration-slate-300">
+                <li key={qid} className="flex items-center gap-2 py-2">
+                  {statusTag(qid)}
+                  {bookmarked.has(qid) && <span aria-label="ブックマーク済み">★</span>}
+                  <Link to={`/q/${qid}`} className="text-sm underline decoration-slate-300">
                     {q ? questionLabel(q) : qid}
                   </Link>
                 </li>
               );
             })}
           </ul>
-        </div>
-      )}
+        )}
+      </div>
       <div className="grid gap-2">
         <Link to="/practice?quick=5" className="btn-primary">
           続けて5問解く

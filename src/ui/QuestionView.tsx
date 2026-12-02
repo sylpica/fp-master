@@ -149,19 +149,24 @@ export function AnswerArea({
   mode: Mode;
 }) {
   const single = q.parts.length === 1 && q.parts[0]!.kind !== 'numeric';
+  const hasNumeric = q.parts.some((p) => p.kind === 'numeric');
   const set = (part: Part, v: PartResponse | undefined) => {
     // 数値欄を空にした・読めない値にしたときは、前に入力した値を解答として残さない
     const next = { ...responses, [part.id]: v };
     if (v === undefined) delete next[part.id];
     onChange(next);
-    if (v !== undefined && mode === 'practice' && single && onSubmit) onSubmit(next);
+    if (v === undefined || mode !== 'practice' || !onSubmit) return;
+    if (single) onSubmit(next);
+    // 複数欄の問題も、数値入力欄を含まないものは全欄そろった時点で即時判定する（「解答する」ボタンを介さない。
+    // 2026-12-02 全学習アプリ共通要件 R2）。数値欄は入力途中と確定の区別がつかないため従来どおりボタンで確定する
+    else if (!hasNumeric && scoreQuestion(q, next).complete) onSubmit(next);
   };
   return (
     <div className="mt-4 space-y-4">
       {q.parts.map((p) => (
         <PartInput key={p.id} part={p} value={responses[p.id]} onSelect={(v) => set(p, v)} result={result?.parts.find((r) => r.partId === p.id)} locked={!!result} mode={mode} showPartResult={q.parts.length > 1 || p.kind === 'numeric'} />
       ))}
-      {mode === 'practice' && !single && !result && (
+      {mode === 'practice' && !single && !result && hasNumeric && (
         <button className="btn-primary w-full" disabled={!scoreQuestion(q, responses).complete} onClick={() => onSubmit?.(responses)}>
           解答する
         </button>

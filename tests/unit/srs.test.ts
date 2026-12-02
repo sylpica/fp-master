@@ -70,3 +70,36 @@ describe('同じ日の再解答（詰め込みで復習間隔を伸ばさない�
     expect(s2.interval).toBe(6);
   });
 });
+
+describe('復習日前の解き直し（R3：解き直しの正解では間隔を伸ばさない）', () => {
+  const today = '2026-10-20';
+  it('復習日が来る前に解き直して正解しても、間隔・復習日は変わらない', () => {
+    const s1 = review(undefined, 'good', today); // 間隔2日・復習日 2026-10-22
+    const s2 = review(s1, 'good', '2026-10-21'); // 復習日前日の解き直し
+    expect(s2).toEqual(s1);
+  });
+  it('復習日当日に正解すれば間隔は伸びる', () => {
+    const s1 = review(undefined, 'good', today);
+    const s2 = review(s1, 'good', '2026-10-22');
+    expect(s2.interval).toBe(6);
+    expect(s2.due).toBe('2026-10-28');
+  });
+  it('復習日を過ぎてから正解しても間隔は伸びる', () => {
+    const s1 = review(undefined, 'good', today);
+    const s2 = review(s1, 'good', '2026-10-25');
+    expect(s2.interval).toBe(6);
+  });
+  it('復習日前でも不正解なら間隔は1日に戻る（間違いは記録される）', () => {
+    const s1 = review(undefined, 'good', today);
+    const s2 = review(s1, 'again', '2026-10-21');
+    expect(s2.interval).toBe(1);
+    expect(s2.reps).toBe(0);
+    expect(s2.lapses).toBe(1);
+    expect(s2.due).toBe('2026-10-22');
+  });
+  it('自信なしの正解（hard）も復習日前は伸ばさない', () => {
+    const s1 = review(undefined, 'good', today);
+    const s2 = review(s1, 'hard', '2026-10-21');
+    expect(s2).toEqual(s1);
+  });
+});

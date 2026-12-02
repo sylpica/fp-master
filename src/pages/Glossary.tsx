@@ -73,17 +73,43 @@ function SummaryPdfButtons() {
   );
 }
 
+/** 単語帳の自己評価（カードの直近の解答から用語単位に集約。2026-12-02 共通要件 R8） */
+type TermLevel = 'known' | 'fuzzy' | 'unknown' | 'none';
+const LEVEL_LABEL: Record<TermLevel, string> = { known: '覚えた', fuzzy: '曖昧', unknown: '覚えていない', none: '未評価' };
+const LEVEL_CLASS: Record<TermLevel, string> = {
+  known: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200',
+  fuzzy: 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200',
+  unknown: 'bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-200',
+  none: 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200',
+};
+
 function GlossaryList() {
-  const { terms } = useContent();
+  const { terms, cards } = useContent();
   const settings = useSettings();
   const states = useLiveQuery(() => db.termState.toArray(), []);
+  const cardAttempts = useLiveQuery(() => db.attempts.where('itemKind').equals('card').toArray(), []);
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<Sort>('kana');
   const [field, setField] = useState<FieldId | ''>('');
   const [only, setOnly] = useState<'' | 'fav' | 'unlearned'>('');
+  const [level, setLevel] = useState<'' | TermLevel>('');
   const [imp, setImp] = useState<'' | 1 | 2 | 3>('');
   const [gradeFilter, setGradeFilter] = useState<'' | ContentGrade>('');
   const st = useMemo(() => new Map(states?.map((s) => [s.termId, s])), [states]);
+  // 用語ごとの自己評価レベル：紐づくカードのうち最も新しい解答で決める（単語帳と共通の記録を使う）
+  const levelByTerm = useMemo(() => {
+    const termOfCard = new Map(cards.filter((c) => c.termId).map((c) => [c.id, c.termId!]));
+    const latest = new Map<string, { id: number; level: TermLevel }>();
+    for (const a of cardAttempts ?? []) {
+      const tid = termOfCard.get(a.itemId);
+      if (!tid) continue;
+      const lv: TermLevel = !a.correct ? 'unknown' : a.unsure ? 'fuzzy' : 'known';
+      const aid = a.id ?? 0;
+      if (aid >= (latest.get(tid)?.id ?? -1)) latest.set(tid, { id: aid, level: lv });
+    }
+    return new Map([...latest].map(([tid, v]) => [tid, v.level]));
+  }, [cardAttempts, cards]);
+  const levelOf = (t: Term): TermLevel => levelByTerm.get(t.id) ?? 'none';
   // 表示範囲（級または金融リテラシー検定）。lit の範囲では分野も lit の対応で解決する
   const scope: ContentGrade | undefined = gradeFilter || (settings ? contentGradeOfUnit(settings.unit) : undefined);
   const scopeExam = scope === 'lit' ? ('lit' as const) : undefined;
@@ -98,6 +124,7 @@ function GlossaryList() {
       .filter((t) => !grade || t.grades.includes(grade))
       .filter((t) => !field || effField(t) === field)
       .filter((t) => !imp || t.importance === imp)
+      .filter((t) => !level || levelOf(t) === level)
       .filter((t) => (only === 'fav' ? st.get(t.id)?.favorite : only === 'unlearned' ? !st.get(t.id)?.learned : true))
       .filter(
         (t) =>
@@ -115,7 +142,7 @@ function GlossaryList() {
       );
     // effField は scope（gradeFilter と設定）から決まるため、依存には scope を含める
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [terms, scope, field, only, q, sort, st, imp]);
+  }, [terms, scope, field, only, q, sort, st, imp, level, levelByTerm]);
 
   const groups = useMemo(() => {
     const m = new Map<string, Term[]>();
@@ -170,24 +197,38 @@ function GlossaryList() {
         <button className={`chip ${only === 'unlearned' ? 'chip-on' : ''}`} onClick={() => setOnly(only === 'unlearned' ? '' : 'unlearned')}>
           未学習
         </button>
+        {(['known', 'fuzzy', 'unknown', 'none'] as const).map((lv) => (
+          <button key={lv} className={`chip ${level === lv ? 'chip-on' : ''}`} onClick={() => setLevel(level === lv ? '' : lv)} aria-pressed={level === lv}>
+            {LEVEL_LABEL[lv]}
+          </button>
+        ))}
       </div>
       {list.length === 0 && <Empty>該当する用語がありません。</Empty>}
       {groups.map(([g, ts]) => (
         <section key={g}>
           <h2 className="label mb-1">{g}</h2>
-          {q.trim() ? (
-            // 検索中は、見つかった理由が分かるよう簡潔な定義を全文で表示する
+          {q.trim() || level ? (
+            // 検索中・自己評価で絞り込み中は、定義と自己評価レベル・お気に入り切替を行形式で表示する
             <ul className="card divide-y divide-slate-100 p-0 dark:divide-slate-800">
               {ts.map((t) => (
-                <li key={t.id}>
-                  <Link to={`/glossary/${t.id}`} className="block min-h-12 px-4 py-2">
-                    <div className="flex items-center gap-2">
+                <li key={t.id} className="flex items-center gap-1 px-4 py-2">
+                  <Link to={`/glossary/${t.id}`} className="block min-h-12 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold">{t.name}</span>
-                      {st.get(t.id)?.favorite && <span aria-label="お気に入り">★</span>}
+                      <span className={`badge ${LEVEL_CLASS[levelOf(t)]}`}>{LEVEL_LABEL[levelOf(t)]}</span>
                       {st.get(t.id)?.learned && <span className="badge bg-emerald-100 text-emerald-800">学習済み</span>}
                     </div>
                     <p className="text-sm text-slate-600 dark:text-slate-400">{t.short}</p>
                   </Link>
+                  <button
+                    type="button"
+                    className={`chip shrink-0 ${st.get(t.id)?.favorite ? 'chip-on' : ''}`}
+                    aria-pressed={!!st.get(t.id)?.favorite}
+                    aria-label={`${t.name}のお気に入り切替`}
+                    onClick={() => void setTermState(t.id, { favorite: !st.get(t.id)?.favorite })}
+                  >
+                    ★
+                  </button>
                 </li>
               ))}
             </ul>

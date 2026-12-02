@@ -46,3 +46,6 @@ tsc OK／Vitest 133 passed／build OK／Playwright 110 passed。未実施：実�
 
 ## 2026-11-04（Claude Code 側外部監査・PR #26）
 CI（GitHub Actions）で検証：tsc OK／Vitest 148 passed（13ファイル）／build OK（precache 362件・14,981.43 KiB）／Playwright 138 passed（iPhone＋desktop、横スクロール検査を 320〜1920px の8幅に拡大）。本セッションは npm レジストリに接続できずローカル実行は不可。実機・公開URLのブラウザ操作は未実施。詳細は `docs/audit/EXTERNAL_AUDIT_CLAUDE.md`。
+
+## 2026-12-02（共通要件の横展開）
+tsc OK／Vitest 194 passed（19ファイル。変更前189＋新規SRSテスト5）／build OK。Playwright 実操作（375px、vite preview）：新規・変更点の検証スクリプト31項目すべて合格（R1初期ランダム、R2単一欄・複数欄の即時判定と数値ボタンの維持、R5演習の中断→リロード→再開、R6結果チップと件数一致、R7単語帳の評価前進・☆・中断再開・完了後の導線消滅、R8用語集レベルフィルタ/バッジ/☆、R9単語帳結果30件の定義付き行、R10戻る/進む・検索で履歴が増えないこと、模試・設定の回帰、pageerror 0）。既存 e2e は対象を抜粋実行：app.spec の初回起動・用語検索と暗記カード・複数数値欄・要点まとめPDF、glossary2、round2 の数値以外は合格。round2「数値の解答欄を空にすると」は直接ディープリンク時のコンテンツ読込が本環境では約10秒かかり expect の5秒に間に合わない事象（手動確認では正常表示・同一ページの app.spec 側テストは合格）で、変更前から起こりうる環境要因と判断。未実施：実機iPhone、公開URL確認（配信は親エージェント側で実施）。

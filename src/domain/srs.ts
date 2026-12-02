@@ -35,6 +35,11 @@ export function initialSrs(today: string): SrsState {
 export function review(prev: SrsState | undefined, rating: Rating, today: string): SrsState {
   const s = prev ?? initialSrs(today);
   const q = QUALITY[rating];
+  // 復習日（due）がまだ来ていない問題を解き直して正解しても、復習間隔は伸ばさない。
+  // 間隔が伸びるのは「復習日に正解したとき」だけにする（解き直しの正解で間違いの記録が
+  // 事実上消えたり、復習が先送りされたりしないようにするため。2026-12-02 全学習アプリ共通要件 R3）。
+  // 不正解はいつでも間隔を1日に戻す。同日の再解答は下の従来ルールに従う。
+  if (prev && q >= 3 && prev.last !== today && prev.due > today) return { ...prev };
   // 同じ日に正解済みの問題をもう一度正解しても、復習間隔は伸ばさない（詰め込みで次回復習が先送りされるのを防ぐ。
   // 記憶の定着は日をまたいだ想起で判断する）。同じ日の不正解は従来どおり間隔を1日に戻す。
   if (prev && prev.last === today && prev.reps > 0 && q >= 3) return { ...prev };
