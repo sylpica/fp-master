@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useContent } from '../content/store';
 import { EXAM_SPECS, fieldIdsFor, fieldsFor } from '../domain/exam';
-import { eligibleForPractice, type PracticeConfig, type PracticeFilter } from '../domain/selection';
+import { effectiveFilters, eligibleForPractice, type PracticeConfig, type PracticeFilter } from '../domain/selection';
 import type { FieldId } from '../domain/types';
 import { setSetting, useSettings, type Settings } from '../state/settings';
-import { FILTER_LABELS, startPractice } from '../state/sessions';
+import { FILTER_LABELS, filterTitle, startPractice } from '../state/sessions';
 import { useExamKey } from '../ui/hooks';
 import { PageTitle } from '../ui/Layout';
 import { Empty } from '../ui/common';
@@ -16,7 +16,10 @@ const FILTERS: PracticeFilter[] = ['all', 'unanswered', 'wrong', 'weak', 'due', 
 export function defaultConfig(settings: Settings, exam: PracticeConfig['exams'][number]): PracticeConfig {
   const base: PracticeConfig = { exams: [exam], count: 10, filter: 'all', includeCalc: settings.includeCalcInPractice, order: 'random' };
   // 前回の条件を復元。ただし級・科目は現在の選択を優先する
-  return { ...base, ...(settings.lastPractice ?? {}), exams: [exam] };
+  const restored: PracticeConfig = { ...base, ...(settings.lastPractice ?? {}), exams: [exam] };
+  // 回答状態フィルタは複数選択（filters）が正。旧形式（filter 単一）で保存されていたら変換する
+  const filters = effectiveFilters(restored);
+  return { ...restored, filters, filter: filters[0] ?? 'all' };
 }
 
 /** 通常演習の条件設定。「すぐに5問」は ?quick=5 で即開始 */
@@ -110,14 +113,28 @@ export function PracticePage() {
 
       <section aria-labelledby="filter-h">
         <h2 id="filter-h" className="label mb-2">
-          出題する問題
+          出題する問題（複数選択可・未選択はすべて）
         </h2>
         <div className="flex flex-wrap gap-2">
-          {FILTERS.map((f) => (
-            <button key={f} className={`chip ${cfg.filter === f ? 'chip-on' : ''}`} onClick={() => setCfg({ ...cfg, filter: f })} aria-pressed={cfg.filter === f}>
-              {FILTER_LABELS[f]}
-            </button>
-          ))}
+          {FILTERS.map((f) => {
+            const active = f === 'all' ? effectiveFilters(cfg).length === 0 : effectiveFilters(cfg).includes(f);
+            return (
+              <button
+                key={f}
+                className={`chip ${active ? 'chip-on' : ''}`}
+                onClick={() => {
+                  if (f === 'all') setCfg({ ...cfg, filters: [], filter: 'all' });
+                  else {
+                    const next = toggle(effectiveFilters(cfg), f);
+                    setCfg({ ...cfg, filters: next, filter: next[0] ?? 'all' });
+                  }
+                }}
+                aria-pressed={active}
+              >
+                {FILTER_LABELS[f]}
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -212,7 +229,7 @@ export function PracticePage() {
         <button
           className="btn-ghost"
           onClick={async () => {
-            const name = window.prompt('お気に入りの名前', `${FILTER_LABELS[cfg.filter]} ${cfg.count}問`);
+            const name = window.prompt('お気に入りの名前', `${filterTitle(cfg)} ${cfg.count}問`);
             if (name) await setSetting('presets', [...settings.presets.filter((p) => p.name !== name), { name, config: cfg }]);
           }}
         >

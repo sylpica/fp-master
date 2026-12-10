@@ -27,6 +27,8 @@ export interface PracticeConfig {
   exams: ExamKey[];
   count: number;
   filter: PracticeFilter;
+  /** 回答状態フィルタの複数選択（和集合）。指定時は filter より優先する。filter は旧形式（単一選択）との互換用に残す */
+  filters?: PracticeFilter[];
   fields?: FieldId[];
   themes?: string[];
   /** 出典年月（YYYY-MM） */
@@ -67,6 +69,15 @@ export function eligibleForPractice(pool: Question[], cfg: Pick<PracticeConfig, 
 /** 計算トレーニング用：計算が必要な検証済み問題のみ */
 export function eligibleForCalc(pool: Question[], exams: ExamKey[]): Question[] {
   return pool.filter((q) => q.status === 'verified' && exams.includes(q.exam) && q.requiresCalculation);
+}
+
+/**
+ * 実際に効く回答状態フィルタの一覧。filters（複数選択）があればそれを使い、
+ * 無ければ旧形式の filter（単一選択）から変換する。空配列は「すべて」。
+ */
+export function effectiveFilters(cfg: Pick<PracticeConfig, 'filter' | 'filters'>): PracticeFilter[] {
+  if (cfg.filters && cfg.filters.length) return cfg.filters.filter((f) => f !== 'all');
+  return cfg.filter && cfg.filter !== 'all' ? [cfg.filter] : [];
 }
 
 export function applyFilter(qs: Question[], filter: PracticeFilter, u: UserState): Question[] {
@@ -116,7 +127,21 @@ export function selectQuestions(pool: Question[], cfg: PracticeConfig, u: UserSt
   }
   if (cfg.levels?.length) qs = qs.filter((q) => q.level !== undefined && cfg.levels!.includes(q.level));
   if (cfg.sourceKind) qs = qs.filter((q) => q.source.kind === cfg.sourceKind);
-  qs = applyFilter(qs, cfg.filter, u);
+  const fs = effectiveFilters(cfg);
+  if (fs.length) {
+    // 複数選択は和集合（重複は除く）
+    const seen = new Set<string>();
+    const merged: Question[] = [];
+    for (const f of fs) {
+      for (const q of applyFilter(qs, f, u)) {
+        if (!seen.has(q.id)) {
+          seen.add(q.id);
+          merged.push(q);
+        }
+      }
+    }
+    qs = merged;
+  }
 
   const rng = createRng(seed);
   if (cfg.focus === 'hard') {
@@ -128,10 +153,10 @@ export function selectQuestions(pool: Question[], cfg: PracticeConfig, u: UserSt
     qs = prioritizeUnmastered(pool, qs, u, rng);
   } else if (cfg.order === 'ordered') {
     qs = [...qs].sort(compareQuestionOrder);
-  } else if (cfg.filter === 'weak' || cfg.filter === 'due') {
-    qs = prioritize(qs, cfg.filter, u, rng);
   } else {
-    qs = shuffle(qs, rng);
+    // 優先出題：復習予定（期限）＞苦手分野優先。単一選択時は従来どおりそのフィルタで優先付けする
+    const pf = fs.includes('due') ? 'due' : fs.includes('weak') ? 'weak' : null;
+    qs = pf ? prioritize(qs, pf, u, rng) : shuffle(qs, rng);
   }
   return qs.slice(0, Math.max(0, cfg.count));
 }

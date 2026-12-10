@@ -1,6 +1,6 @@
 import { db, type StudySession } from '../db/db';
 import { loadUserState, recordAttempt, saveSession } from '../db/repo';
-import { selectQuestions, type PracticeConfig } from '../domain/selection';
+import { effectiveFilters, selectQuestions, type PracticeConfig, type PracticeFilter } from '../domain/selection';
 import { newSeed } from '../domain/random';
 import { ratingFromAnswer } from '../domain/srs';
 import type { Question } from '../domain/types';
@@ -10,7 +10,7 @@ export function newId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export const FILTER_LABELS: Record<PracticeConfig['filter'], string> = {
+export const FILTER_LABELS: Record<PracticeFilter, string> = {
   all: 'すべて',
   unanswered: '未回答の問題',
   wrong: '間違えた問題',
@@ -21,6 +21,12 @@ export const FILTER_LABELS: Record<PracticeConfig['filter'], string> = {
   unsure: '理解が曖昧な問題',
   stale: '長期間未学習',
 };
+
+/** セッション名に使うフィルタ表示（複数選択は「＋」でつなぐ） */
+export function filterTitle(cfg: PracticeConfig): string {
+  const fs = effectiveFilters(cfg);
+  return fs.length ? fs.map((f) => FILTER_LABELS[f]).join('＋') : FILTER_LABELS.all;
+}
 
 export interface StartResult {
   sessionId: string | null;
@@ -37,7 +43,7 @@ export async function startPractice(pool: Question[], cfg: PracticeConfig, title
   const s: StudySession = {
     id: newId(),
     kind: 'practice',
-    title: title ?? `${FILTER_LABELS[cfg.filter]}（${qs.length}問）`,
+    title: title ?? `${filterTitle(cfg)}（${qs.length}問）`,
     config: cfg,
     itemIds: qs.map((q) => q.id),
     answers: {},
